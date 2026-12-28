@@ -16,3 +16,7 @@ The release workflow expects the repository secrets `RELEASE_KEYSTORE_BASE64` (t
 4. The stable download URL and the built-in update check resolve once a stable release is published in the public repository. While the repository is private, use its authenticated release page or a local signed build for review.
 
 A prototype or debug APK may already use the release application ID with a different signature. Android requires removing that installation before installing the signed release, which deletes its settings.
+
+## Device review
+
+Before publishing, verify the touchpad, Android keyboard, canvas reset and license screen on an AYN Thor. The full Android lint check reports two `SoonBlockedPrivateApi` errors for the existing `UiAutomation.connect` and `disconnect` calls in the root process. Test **Bild zentrieren** against the supported RustDesk version on the target firmware and record the result before release. Lint does not exercise that firmware-dependent path.
