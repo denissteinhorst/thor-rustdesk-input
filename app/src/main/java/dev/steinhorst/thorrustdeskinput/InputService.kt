@@ -220,7 +220,14 @@ class InputService : Service(), KeyGridView.Listener, ImeTarget.Sink, TouchpadVi
 
         val frame = android.widget.FrameLayout(ctx)
         frame.addView(col, android.widget.FrameLayout.LayoutParams(-1, -1))
-        drawer = SettingsDrawer.build(ctx, prefs, onClose = { toggleDrawer() }) { status = it; updateStatus() }
+        drawer = SettingsDrawer.build(
+            ctx, prefs,
+            onClose = { toggleDrawer() },
+            onUpdateAvailable = { available ->
+                gear.text = if (available) "⚙ •" else "⚙"
+                gear.contentDescription = if (available) "Einstellungen. Update verfügbar." else "Einstellungen"
+            },
+        ) { status = it; updateStatus() }
         drawer.visibility = View.GONE
         frame.addView(drawer, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         return frame

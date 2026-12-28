@@ -52,7 +52,48 @@ kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
 }
 
+abstract class PackageLegalNotices : DefaultTask() {
+    @get:InputFiles abstract val notices: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun copyNotices() {
+        files.sync {
+            from(notices)
+            into(outputDir.dir("legal"))
+        }
+    }
+}
+
+val packageLegalNotices = tasks.register<PackageLegalNotices>("packageLegalNotices") {
+    notices.from(
+        rootProject.file("LICENSE"),
+        rootProject.file("ADDITIONAL_TERMS"),
+        rootProject.file("THIRD_PARTY_NOTICES"),
+        rootProject.fileTree("licenses"),
+    )
+    outputDir.set(layout.buildDirectory.dir("generated/legalAssets"))
+}
+
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(packageLegalNotices, PackageLegalNotices::outputDir)
+}
+
+val releaseKeystore = providers.environmentVariable("RELEASE_KEYSTORE_PATH")
+val releasePassword = providers.environmentVariable("RELEASE_KEYSTORE_PASSWORD")
+
 android {
+    if (releaseKeystore.isPresent) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseKeystore.get())
+            storePassword = releasePassword.get()
+            keyAlias = "thor-rustdesk-input"
+            keyPassword = releasePassword.get()
+            storeType = "PKCS12"
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+    }
     namespace = "dev.steinhorst.thorrustdeskinput"
     compileSdk = 34
     ndkVersion = "29.0.14206865"
@@ -73,4 +114,10 @@ android {
         // pservice runs the helper from nativeLibraryDir, which only exists when libs are extracted.
         jniLibs.useLegacyPackaging = true
     }
+}
+
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20231013")
 }

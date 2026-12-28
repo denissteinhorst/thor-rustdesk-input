@@ -1,12 +1,19 @@
 package dev.steinhorst.thorrustdeskinput
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.res.Resources
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -22,7 +29,13 @@ object SettingsDrawer {
     private const val STEP = 0.05f
     private const val STEPS = 35 // 0.25 .. 2.0
 
-    fun build(base: Context, prefs: Prefs, onClose: () -> Unit, onStatusView: (TextView) -> Unit): View {
+    fun build(
+        base: Context,
+        prefs: Prefs,
+        onClose: () -> Unit,
+        onUpdateAvailable: (Boolean) -> Unit,
+        onStatusView: (TextView) -> Unit,
+    ): View {
         val ctx = ContextThemeWrapper(base, android.R.style.Theme_DeviceDefault)
         fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, ctx.resources.displayMetrics).toInt()
 
@@ -124,6 +137,128 @@ object SettingsDrawer {
         }
         content.addView(status)
         onStatusView(status)
+
+        content.addView(label("App-Updates"))
+        addUpdateControls(ctx, content, onUpdateAvailable)
+
+        fun button(title: String, onClick: () -> Unit) = Button(ctx).apply {
+            text = title
+            setOnClickListener { onClick() }
+        }
+
+        fun showPage(page: View) {
+            scroll.removeAllViews()
+            scroll.addView(page)
+            scroll.scrollTo(0, 0)
+        }
+
+        val about = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        about.addView(button("Zurück zu den Einstellungen") { showPage(content) })
+        about.addView(label(
+            "Thor RustDesk Input\nCopyright © 2026 Denis Steinhorst und Mitwirkende\n" +
+                "GNU General Public License v3.0 oder neuer. Ohne Gewährleistung.\n\n" +
+                "Based on Thor RustDesk Input by Denis Steinhorst\n" +
+                "Based on Thor Back Button Hero by Denis Steinhorst",
+        ))
+        about.addView(button("Quellcode") { openUrl(ctx, UpdateChecker.REPOSITORY) })
+        about.addView(button("Thor Back Button Hero") {
+            openUrl(ctx, "https://github.com/denissteinhorst/thor-back-button-hero")
+        })
+        mapOf(
+            "GNU GPL v3" to "LICENSE",
+            "Zusätzliche Lizenzbedingungen" to "ADDITIONAL_TERMS",
+            "Hinweise zu Drittanbietern" to "THIRD_PARTY_NOTICES",
+            "Apache License 2.0" to "Apache-2.0.txt",
+            "Lizenzbedingungen von Thor Back Button Hero" to "Thor-Back-Button-Hero-Additional-Terms.txt",
+        ).forEach { (title, asset) ->
+            about.addView(button(title) {
+                val detail = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+                detail.addView(button("Zurück zur Lizenzübersicht") { showPage(about) })
+                detail.addView(label(ctx.assets.open("legal/$asset").bufferedReader().use { it.readText() }).apply {
+                    setTextIsSelectable(true)
+                })
+                showPage(detail)
+            })
+        }
+        content.addView(button("Über die App und Lizenz") { showPage(about) })
         return panel
     }
+    private fun addUpdateControls(ctx: Context, content: LinearLayout, onUpdateAvailable: (Boolean) -> Unit) {
+        val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
+        val debug = ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val main = Handler(Looper.getMainLooper())
+        val status = TextView(ctx).apply {
+            text = "Installierte Version: $installed"
+            setTextColor(Theme.TEXT_DIM)
+        }
+        val check = Button(ctx).apply { text = "Nach Updates suchen" }
+        val install = Button(ctx).apply {
+            text = "Update installieren"
+            visibility = View.GONE
+        }
+        var available: UpdateChecker.Release? = null
+
+        fun checkForUpdate(manual: Boolean) {
+            check.isEnabled = false
+            install.isEnabled = false
+            if (manual) status.text = "Suche nach Updates …"
+            Thread({
+                val result = UpdateChecker.check(installed)
+                main.post {
+                    available = (result as? UpdateChecker.Result.Available)?.release
+                    onUpdateAvailable(available != null)
+                    check.isEnabled = true
+                    install.isEnabled = true
+                    install.visibility = if (available == null) View.GONE else View.VISIBLE
+                    install.text = if (debug) "Release öffnen" else "Update installieren"
+                    status.text = when (result) {
+                        is UpdateChecker.Result.Available -> "$installed installiert. ${result.release.tag} ist verfügbar."
+                        is UpdateChecker.Result.Failed -> if (manual) result.message else "Installierte Version: $installed"
+                        UpdateChecker.Result.Current -> "Version $installed ist aktuell."
+                    }
+                }
+            }, "CheckUpdates").start()
+        }
+
+        check.setOnClickListener { checkForUpdate(manual = true) }
+        install.setOnClickListener {
+            val release = available ?: return@setOnClickListener
+            if (debug) {
+                openUrl(ctx, "${UpdateChecker.REPOSITORY}/releases/tag/${release.tag}")
+            } else if (!ctx.packageManager.canRequestPackageInstalls()) {
+                status.text = "Erlaube diese Quelle in Android und tippe danach erneut auf „Update installieren“."
+                runCatching {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }.onFailure { status.text = "Androids Installationsfreigabe lässt sich nicht öffnen." }
+            } else {
+                check.isEnabled = false
+                install.isEnabled = false
+                status.text = "${release.tag} wird heruntergeladen …"
+                Thread({
+                    val message = UpdateInstaller.install(ctx.applicationContext, release)
+                    main.post {
+                        status.text = message
+                        check.isEnabled = true
+                        install.isEnabled = true
+                    }
+                }, "InstallUpdate").start()
+            }
+        }
+        content.addView(status)
+        content.addView(check)
+        content.addView(install)
+        checkForUpdate(manual = false)
+    }
+
+    private fun openUrl(ctx: Context, url: String) {
+        runCatching {
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure {
+            android.widget.Toast.makeText(ctx, "Kein Browser verfügbar.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
 }

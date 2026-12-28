@@ -1,0 +1,66 @@
+name: Draft release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Check Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;29.0.14206865"
+
+      - name: Build signed APK and run updater tests
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          version=$(sed -nE 's/^ *versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Release tag must match v<versionName>."
+            exit 1
+          fi
+          : "${RELEASE_KEYSTORE_BASE64:?Missing release keystore secret}"
+          : "${RELEASE_KEYSTORE_PASSWORD:?Missing release keystore password secret}"
+          RELEASE_KEYSTORE_PATH=$(mktemp "$RUNNER_TEMP/thor-rustdesk-input.XXXXXX")
+          export RELEASE_KEYSTORE_PATH
+          trap 'rm -f -- "$RELEASE_KEYSTORE_PATH"' EXIT
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RELEASE_KEYSTORE_PATH"
+          unset RELEASE_KEYSTORE_BASE64
+          ./gradlew :app:assembleRelease :app:testDebugUnitTest --console=plain
+
+      - name: Verify the signing key and prepare release assets
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          signature=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$apk")
+          actual=$(printf '%s\n' "$signature" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          expected=$(cat release/signing-cert.sha256)
+          if [[ -z "$actual" || "$actual" != "$expected" ]]; then
+            echo "APK was signed with an unexpected key."
+            exit 1
+          fi
+          cp "$apk" thor-rustdesk-input.apk
+          sha256sum thor-rustdesk-input.apk > thor-rustdesk-input.apk.sha256
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+            --title "Thor RustDesk Input $GITHUB_REF_NAME" --notes-from-tag \
+            thor-rustdesk-input.apk thor-rustdesk-input.apk.sha256

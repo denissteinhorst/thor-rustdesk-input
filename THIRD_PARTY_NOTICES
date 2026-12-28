@@ -1,0 +1,26 @@
+Third-party notices for Thor RustDesk Input
+
+Kotlin Standard Library (org.jetbrains.kotlin:kotlin-stdlib)
+Copyright JetBrains s.r.o. and Kotlin Programming Language contributors.
+https://github.com/JetBrains/kotlin
+
+JetBrains Java Annotations (org.jetbrains:annotations)
+Copyright JetBrains s.r.o.
+https://github.com/JetBrains/java-annotations
+
+Gradle Wrapper (gradlew and gradle/wrapper)
+Copyright Gradle contributors.
+https://github.com/gradle/gradle
+Used to build the app.
+
+These components use the Apache License, Version 2.0. See
+licenses/Apache-2.0.txt for its full text.
+
+Thor Back Button Hero
+Copyright Denis Steinhorst and Thor Back Button Hero contributors.
+https://github.com/denissteinhorst/thor-back-button-hero
+The AYN service integration follows the contract used by this project.
+See LICENSE and licenses/Thor-Back-Button-Hero-Additional-Terms.txt.
+
+RustDesk runs as a separate Android app. This repository includes no
+RustDesk source or binaries.
