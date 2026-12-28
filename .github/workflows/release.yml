@@ -4,6 +4,10 @@ on:
   push:
     tags: ["v*"]
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-24.04
@@ -57,10 +61,18 @@ jobs:
           cp "$apk" thor-rustdesk-input.apk
           sha256sum thor-rustdesk-input.apk > thor-rustdesk-input.apk.sha256
 
-      - name: Create draft release
+      - name: Prepare draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
-            --title "Thor RustDesk Input $GITHUB_REF_NAME" --notes-from-tag \
-            thor-rustdesk-input.apk thor-rustdesk-input.apk.sha256
+          assets=(thor-rustdesk-input.apk thor-rustdesk-input.apk.sha256)
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [[ "$draft" != true ]]; then
+              echo "Refusing to replace assets on a published release."
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+              --title "Thor RustDesk Input $GITHUB_REF_NAME" --notes-from-tag "${assets[@]}"
+          fi
