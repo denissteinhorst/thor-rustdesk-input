@@ -16,7 +16,6 @@ import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -29,7 +28,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** Bottom drawer with pointer/scroll speed, gesture switches and the remote keyboard layout. */
 object SettingsDrawer {
-    private const val HERO = "https://github.com/denissteinhorst/thor-back-button-hero"
     private const val MIN = 0.25f
     private const val STEP = 0.05f
     private const val STEPS = 35 // 0.25 .. 2.0
@@ -143,147 +141,118 @@ object SettingsDrawer {
         content.addView(status)
         onStatusView(status)
 
-        content.addView(label("App-Updates"))
-        addUpdateControls(ctx, content, onUpdateAvailable)
-
-        fun button(title: String, onClick: () -> Unit) = Button(ctx).apply {
-            text = title
-            setOnClickListener { onClick() }
-        }
-
-        fun showPage(page: View) {
-            scroll.removeAllViews()
-            scroll.addView(page)
-            scroll.scrollTo(0, 0)
-        }
-
-        val about = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        about.addView(button("Zurück zu den Einstellungen") { showPage(content) })
-        about.addView(label(
-            "Thor RustDesk Input\nCopyright © 2026 Denis Steinhorst und Mitwirkende\n" +
-                "Freie Software unter der GNU General Public License v3.0 oder neuer, ohne jede Gewährleistung. " +
-                "Veränderte Versionen müssen das Original nennen und einen eigenen Namen verwenden.\n\n" +
-                "Based on Thor RustDesk Input by Denis Steinhorst\n${UpdateChecker.REPOSITORY}\n\n" +
-                "Based on Thor Back Button Hero by Denis Steinhorst\n$HERO",
-        ))
-        about.addView(button("Quellcode") { openUrl(ctx, UpdateChecker.REPOSITORY) })
-        about.addView(button("Thor Back Button Hero") {
-            openUrl(ctx, HERO)
-        })
-        mapOf(
-            "GNU GPL v3" to "LICENSE",
-            "Zusätzliche Lizenzbedingungen" to "ADDITIONAL_TERMS",
-            "Hinweise zu Drittanbietern" to "THIRD_PARTY_NOTICES",
-            "Apache License 2.0" to "Apache-2.0.txt",
-            "Lizenzbedingungen von Thor Back Button Hero" to "Thor-Back-Button-Hero-Additional-Terms.txt",
-        ).forEach { (title, asset) ->
-            about.addView(button(title) {
-                val detail = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-                detail.addView(button("Zurück zur Lizenzübersicht") { showPage(about) })
-                detail.addView(label(ctx.assets.open("legal/$asset").bufferedReader().use { it.readText() }).apply {
-                    setTextIsSelectable(true)
-                })
-                showPage(detail)
-            })
-        }
-        content.addView(button("Über die App und Lizenz") { showPage(about) })
+        content.addView(label("Updates & Projekt"))
+        addProjectRows(ctx, content, onUpdateAvailable)
         return panel
     }
-    private fun addUpdateControls(ctx: Context, content: LinearLayout, onUpdateAvailable: (Boolean) -> Unit) {
+
+    /** One quiet list, as in Back Button Hero: update, version, repository, licence, bug report. */
+    private fun addProjectRows(ctx: Context, content: LinearLayout, onUpdateAvailable: (Boolean) -> Unit) {
+        fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, ctx.resources.displayMetrics).toInt()
+        fun row(title: String, color: Int = Theme.TEXT, size: Float = 15f, onClick: (() -> Unit)? = null) =
+            TextView(ctx).apply {
+                text = title; textSize = size; setTextColor(color); gravity = Gravity.CENTER_VERTICAL
+                minHeight = dp(44f)
+                if (onClick != null) {
+                    val ripple = TypedValue()
+                    ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+                    setBackgroundResource(ripple.resourceId)
+                    setOnClickListener { onClick() }
+                }
+                content.addView(this, LinearLayout.LayoutParams(-1, -2))
+            }
+
         val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
         val debug = ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         val main = Handler(Looper.getMainLooper())
-        val status = TextView(ctx).apply {
-            text = "Installierte Version: $installed"
-            setTextColor(Theme.TEXT_DIM)
-        }
-        val check = Button(ctx).apply { text = "Nach Updates suchen" }
-        val install = Button(ctx).apply {
-            text = "Update installieren"
-            visibility = View.GONE
-        }
-        val cancel = Button(ctx).apply {
-            text = "Download abbrechen"
-            visibility = View.GONE
-        }
-        val notes = Button(ctx).apply {
-            text = "Release auf GitHub öffnen"
-            visibility = View.GONE
-        }
         var available: UpdateChecker.Release? = null
-        var cancelled = AtomicBoolean()
+        var busy = false
+        var cancelled: AtomicBoolean? = null
+        val update = row("Nach Updates suchen") {}
+        val version = row("Version $installed", Theme.TEXT_DIM)
+
+        fun showOffer() {
+            // A debug build has another signature, so Android would refuse the release APK.
+            val release = available
+            update.text = when {
+                release == null -> "Nach Updates suchen"
+                debug -> "${release.tag} auf GitHub öffnen"
+                else -> "${release.tag} installieren"
+            }
+        }
 
         fun checkForUpdate(manual: Boolean) {
-            check.isEnabled = false
-            install.isEnabled = false
-            if (manual) status.text = "Suche nach Updates …"
+            busy = true
+            if (manual) version.text = "Suche nach Updates …"
             Thread({
                 val result = UpdateChecker.check(installed)
                 main.post {
+                    busy = false
                     available = (result as? UpdateChecker.Result.Available)?.release
                     onUpdateAvailable(available != null)
-                    check.isEnabled = true
-                    install.isEnabled = true
-                    // A debug build has another signature, so Android would refuse the release APK.
-                    install.visibility = if (available == null || debug) View.GONE else View.VISIBLE
-                    notes.visibility = if (available == null) View.GONE else View.VISIBLE
-                    status.text = when (result) {
-                        is UpdateChecker.Result.Available -> "$installed installiert. ${result.release.tag} ist verfügbar."
-                        is UpdateChecker.Result.Failed -> if (manual) result.message else "Installierte Version: $installed"
-                        UpdateChecker.Result.Current -> "Version $installed ist aktuell."
+                    showOffer()
+                    version.text = when (result) {
+                        is UpdateChecker.Result.Available -> "Version $installed"
+                        is UpdateChecker.Result.Failed -> if (manual) result.message else "Version $installed"
+                        UpdateChecker.Result.Current -> "Version $installed ist aktuell"
                     }
                 }
             }, "CheckUpdates").start()
         }
 
-        check.setOnClickListener { checkForUpdate(manual = true) }
-        install.setOnClickListener {
-            val release = available ?: return@setOnClickListener
+        fun install(release: UpdateChecker.Release) {
             if (!ctx.packageManager.canRequestPackageInstalls()) {
-                status.text = "Erlaube diese Quelle in Android und tippe danach erneut auf „Update installieren“."
+                version.text = "Erlaube diese Quelle in Android und tippe danach erneut auf Installieren."
                 runCatching {
                     ctx.startActivity(
                         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
-                }.onFailure { status.text = "Androids Installationsfreigabe lässt sich nicht öffnen." }
-            } else {
-                check.isEnabled = false
-                install.isEnabled = false
-                status.text = "${release.tag} wird heruntergeladen …"
-                val stop = AtomicBoolean()
-                cancelled = stop
-                cancel.visibility = View.VISIBLE
-                Thread({
-                    var shown = -1
-                    val message = UpdateInstaller.install(ctx.applicationContext, release, stop::get) { percent ->
-                        if (percent != shown) {
-                            shown = percent
-                            main.post { status.text = "${release.tag} wird heruntergeladen … $percent %" }
-                        }
+                }.onFailure { version.text = "Androids Installationsfreigabe lässt sich nicht öffnen." }
+                return
+            }
+            val stop = AtomicBoolean()
+            cancelled = stop
+            busy = true
+            update.text = "Download abbrechen"
+            version.text = "${release.tag} wird heruntergeladen …"
+            Thread({
+                var shown = -1
+                val message = UpdateInstaller.install(ctx.applicationContext, release, stop::get) { percent ->
+                    if (percent != shown) {
+                        shown = percent
+                        main.post { version.text = "${release.tag} wird heruntergeladen … $percent %" }
                     }
-                    main.post {
-                        cancel.visibility = View.GONE
-                        status.text = message
-                        check.isEnabled = true
-                        install.isEnabled = true
-                    }
-                }, "InstallUpdate").start()
+                }
+                main.post {
+                    busy = false
+                    cancelled = null
+                    showOffer()
+                    version.text = message
+                }
+            }, "InstallUpdate").start()
+        }
+
+        update.setOnClickListener {
+            val release = available
+            when {
+                cancelled != null -> cancelled?.set(true)
+                busy -> Unit
+                release == null -> checkForUpdate(manual = true)
+                debug -> openUrl(ctx, "${UpdateChecker.REPOSITORY}/releases/tag/${release.tag}")
+                else -> install(release)
             }
         }
-        cancel.setOnClickListener { cancelled.set(true) }
-        notes.setOnClickListener {
-            available?.let { openUrl(ctx, "${UpdateChecker.REPOSITORY}/releases/tag/${it.tag}") }
-        }
-        content.addView(status)
-        content.addView(check)
-        content.addView(install)
-        content.addView(cancel)
-        content.addView(notes)
-        content.addView(Button(ctx).apply {
-            text = "Fehler auf GitHub melden"
-            setOnClickListener { openUrl(ctx, "${UpdateChecker.REPOSITORY}/issues/new?template=bug_report.yml") }
-        })
+
+        row("GitHub-Repository", Theme.TEXT_DIM) { openUrl(ctx, UpdateChecker.REPOSITORY) }
+        row(
+            "© 2026 Denis Steinhorst. Thor RustDesk Input ist freie Software unter der GNU GPL, Version 3 oder neuer, " +
+                "ohne jede Gewährleistung. Based on Thor RustDesk Input und Thor Back Button Hero by Denis Steinhorst. " +
+                "Veränderte Versionen müssen das Original nennen und einen eigenen Namen verwenden.",
+            Theme.TEXT_MUTED, 12f,
+        )
+        row("Lizenz (GPL-3.0-or-later)", Theme.TEXT_DIM) { openUrl(ctx, "${UpdateChecker.REPOSITORY}/blob/main/LICENSE") }
+        row("Fehler melden") { openUrl(ctx, "${UpdateChecker.REPOSITORY}/issues/new?template=bug_report.yml") }
         checkForUpdate(manual = false)
     }
 

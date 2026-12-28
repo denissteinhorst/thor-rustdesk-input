@@ -62,7 +62,7 @@ This isn't on the Play Store. Grab the latest APK from [Releases](../../releases
 3. Launch **Thor RustDesk Input** to open the touchpad on the **bottom screen**. Allow **Display over other apps** if Android asks.
 4. Tap **Tastatur** or **Numpad** to type, **⚙** for settings, or **×** to close the panel. Match the remote keyboard layout to your computer in settings (German QWERTZ or US English QWERTY).
 
-Open **⚙ → App-Updates** to see the installed version or check for a new one. The app also checks when the touchpad starts and marks the gear if a newer release exists. **Update installieren** downloads the APK from this repository, verifies its size and SHA-256 checksum and opens Android's installation confirmation. Android only accepts a package signed with the same key as the installed app.
+Under **⚙ → Updates & Projekt** you see the installed version and can check for a new one. The app also checks when the touchpad starts and marks the gear if a newer release exists. Tapping **… installieren** downloads the APK from this repository, verifies its size and SHA-256 checksum and opens Android's installation confirmation. Android only accepts a package signed with the same key as the installed app.
 
 ### Verify your download
 
