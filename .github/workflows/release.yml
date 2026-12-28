@@ -23,7 +23,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@v6
 
       - name: Install Android SDK components
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "ndk;29.0.14206865"
+        run: sdkmanager "platforms;android-34" "build-tools;36.0.0" "ndk;29.0.14206865"
 
       - name: Build signed APK and run updater tests
         env:
@@ -47,7 +47,7 @@ jobs:
       - name: Verify the signing key and prepare release assets
         run: |
           apk=app/build/outputs/apk/release/app-release.apk
-          signature=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$apk")
+          signature=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk")
           actual=$(printf '%s\n' "$signature" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
           expected=$(cat release/signing-cert.sha256)
           if [[ -z "$actual" || "$actual" != "$expected" ]]; then

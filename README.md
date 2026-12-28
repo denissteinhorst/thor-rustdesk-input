@@ -40,7 +40,7 @@ The app has no analytics or accounts. Its network requests go to GitHub for rele
 
 ## Build and verify
 
-Use JDK 17, Android SDK Platform 34 and NDK `29.0.14206865`. Run `./gradlew :app:assembleDebug :app:testDebugUnitTest`. For release signing and verifying a download, see [Release builds](release/README.md).
+Use JDK 17, Android SDK Platform 34, Build Tools 36.0.0 and NDK `29.0.14206865`. Run `./gradlew :app:assembleDebug :app:testDebugUnitTest`. For release signing and verifying a download, see [Release builds](release/README.md).
 
 ## License
 
