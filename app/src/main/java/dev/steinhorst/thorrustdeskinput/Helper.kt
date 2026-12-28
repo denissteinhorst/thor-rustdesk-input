@@ -10,6 +10,7 @@ import android.os.Process
 import android.util.Log
 import java.io.File
 import java.io.OutputStream
+import java.util.UUID
 
 /**
  * Socket link to a root process started through pservice. The app listens on an abstract socket,
@@ -23,7 +24,7 @@ class RootLink(
     private val onStatus: (ok: Boolean, text: String) -> Unit,
     private val onLine: (String) -> Unit = {},
 ) {
-    private val socketName = "${context.packageName}.$id.${Process.myPid()}"
+    private val socketName = "${context.packageName}.$id.${UUID.randomUUID()}"
     private val writerThread = HandlerThread("RootLink-$id").apply { start() }
     private val writer = Handler(writerThread.looper)
     private val main = Handler(Looper.getMainLooper())
@@ -46,6 +47,7 @@ class RootLink(
                 status(false, "Socket-Fehler"); return
             }
             server = srv
+            if (closed) { srv.close(); return }
             launch()
             try {
                 val sock = srv.accept()
@@ -118,7 +120,7 @@ class RootLink(
 class Mouse(context: Context, onStatus: (Boolean, String) -> Unit) {
     private val link = RootLink(context, "mouse", { sock ->
         val bin = File(context.applicationInfo.nativeLibraryDir, "libinputhelper.so").absolutePath
-        "${PService.q(bin)} ${PService.q(sock)}"
+        "${PService.q(bin)} ${PService.q(sock)} ${Process.myUid()}"
     }, onStatus)
 
     fun start() = link.start()
@@ -133,7 +135,7 @@ class Keys(context: Context, onStatus: (Boolean, String) -> Unit) {
     private var recenterDone: ((String) -> Unit)? = null
     private val link = RootLink(context, "keys", { sock ->
         "CLASSPATH=${PService.q(context.applicationInfo.sourceDir)} app_process /system/bin " +
-            "${RootInjector::class.java.name} ${PService.q(sock)}"
+            "${RootInjector::class.java.name} ${PService.q(sock)} ${Process.myUid()}"
     }, onStatus) { line ->
         if (line.startsWith("R ")) { recenterDone?.invoke(line.substring(2)); recenterDone = null }
     }

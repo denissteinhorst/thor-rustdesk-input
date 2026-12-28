@@ -1,8 +1,9 @@
+#define _GNU_SOURCE
 /*
  * Root input helper for Thor RustDesk Input.
  *
  * Started as root through AYN's pservice. Connects back to the app over an abstract Unix socket
- * (the app only accepts uid 0 peers) and creates a uinput relative mouse. No keyboard device: a
+ * (both peers verify the other's UID) and creates a uinput relative mouse. No keyboard device: a
  * physical keyboard would make Android hide the on-screen keyboard. The app sends one command per line:
  *
  *   M <dx> <dy>      relative mouse move
@@ -81,7 +82,7 @@ static void on_signal(int sig) {
     _exit(0);
 }
 
-static int connect_app(const char *name) {
+static int connect_app(const char *name, uid_t expected_uid) {
     struct sockaddr_un addr;
     size_t len = strlen(name);
     if (len + 1 >= sizeof(addr.sun_path)) return -1;
@@ -92,7 +93,15 @@ static int connect_app(const char *name) {
     for (int attempt = 0; attempt < 50; attempt++) {
         int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
         if (s < 0) return -1;
-        if (connect(s, (struct sockaddr *)&addr, alen) == 0) return s;
+        if (connect(s, (struct sockaddr *)&addr, alen) == 0) {
+            struct ucred peer;
+            socklen_t peer_size = sizeof(peer);
+            if (getsockopt(s, SOL_SOCKET, SO_PEERCRED, &peer, &peer_size) == 0 && peer.uid == expected_uid) {
+                return s;
+            }
+            close(s);
+            return -1;
+        }
         close(s);
         usleep(100 * 1000);
     }
@@ -138,13 +147,16 @@ static void handle(char *line) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2) return 2;
+    if (argc != 3) return 2;
+    char *end;
+    unsigned long uid = strtoul(argv[2], &end, 10);
+    if (*end || uid == 0 || uid >= (uid_t)-1) return 2;
     signal(SIGPIPE, SIG_IGN);
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     signal(SIGHUP, SIG_IGN);
 
-    int s = connect_app(argv[1]);
+    int s = connect_app(argv[1], (uid_t)uid);
     if (s < 0) return 1;
 
     mouse_fd = create_device("Thor RustDesk Touchpad", 0x7401, 1);

@@ -51,7 +51,8 @@ class ImeTarget(context: Context, private val sink: Sink) : View(context) {
                 InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
         info.imeOptions = EditorInfo.IME_ACTION_NONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-            EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_ENTER_ACTION
+            EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_ENTER_ACTION or
+            EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         info.initialSelStart = 0
         info.initialSelEnd = 0
         return Connection()
@@ -64,9 +65,6 @@ class ImeTarget(context: Context, private val sink: Sink) : View(context) {
     }
 
     /** Replays the difference between what the remote already got and the buffer now. */
-    @Suppress("UNUSED_PARAMETER")
-    private fun trace(s: String) { if (TRACE) android.util.Log.d("ThorRDInput", "ic $s buf='$buffer'") }
-
     private fun sync() {
         val now = buffer.toString()
         var p = 0
@@ -93,31 +91,21 @@ class ImeTarget(context: Context, private val sink: Sink) : View(context) {
         override fun getEditable(): Editable = buffer
 
         override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
-            trace("commitText '$text'")
             val t = text.toString()
             if (t == "\n") { finishComposingText(); sink.enter(); return true }
             return super.commitText(text, newCursorPosition).also { sync() }
         }
 
         override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
-            trace("setComposingText '$text'")
             return super.setComposingText(text, newCursorPosition).also { sync() }
         }
 
         override fun finishComposingText(): Boolean {
-            trace("finishComposingText")
             return super.finishComposingText().also { sync() }
         }
 
-        override fun beginBatchEdit(): Boolean { trace("beginBatchEdit"); return super.beginBatchEdit() }
-        override fun endBatchEdit(): Boolean { trace("endBatchEdit"); return super.endBatchEdit() }
-        override fun commitCompletion(text: android.view.inputmethod.CompletionInfo?): Boolean { trace("commitCompletion $text"); return super.commitCompletion(text) }
-        override fun commitCorrection(info: android.view.inputmethod.CorrectionInfo?): Boolean { trace("commitCorrection $info"); return super.commitCorrection(info) }
-        override fun setComposingRegion(start: Int, end: Int): Boolean { trace("setComposingRegion $start $end"); return super.setComposingRegion(start, end) }
-        override fun performPrivateCommand(action: String?, data: android.os.Bundle?): Boolean { trace("privateCommand $action"); return super.performPrivateCommand(action, data) }
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-            trace("deleteSurroundingText $beforeLength $afterLength")
             val cursor = Selection.getSelectionStart(buffer).coerceAtLeast(0)
             // Deleting more than the buffer holds means deleting text the remote already had.
             val extraBefore = (beforeLength - cursor).coerceAtLeast(0)
@@ -127,10 +115,9 @@ class ImeTarget(context: Context, private val sink: Sink) : View(context) {
             return r
         }
 
-        override fun setSelection(start: Int, end: Int): Boolean { trace("setSelection $start $end"); return super.setSelection(start, end).also { reportSelection() } }
+        override fun setSelection(start: Int, end: Int): Boolean = super.setSelection(start, end).also { reportSelection() }
 
         override fun sendKeyEvent(event: KeyEvent): Boolean {
-            trace("sendKeyEvent ${event.action} ${event.keyCode}")
             if (event.action != KeyEvent.ACTION_DOWN) return true
             when (event.keyCode) {
                 KeyEvent.KEYCODE_DEL -> {
@@ -146,5 +133,3 @@ class ImeTarget(context: Context, private val sink: Sink) : View(context) {
         override fun performEditorAction(actionCode: Int): Boolean { sink.enter(); return true }
     }
 }
-
-private const val TRACE = false

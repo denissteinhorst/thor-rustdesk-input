@@ -22,11 +22,10 @@ import android.view.MotionEvent
  *   `R <topScreenHeight>`  RustDesk "Reset canvas"; answers `R <result>`
  */
 object RootInjector {
-    private const val TRACE = false
-
     @JvmStatic
     fun main(args: Array<String>) {
-        if (args.isEmpty()) return
+        if (args.size != 2) return
+        val expectedUid = args[1].toIntOrNull()?.takeIf { it > 0 } ?: return
         runCatching { Looper.prepareMainLooper() }
 
         val imClass = Class.forName("android.hardware.input.InputManager")
@@ -45,7 +44,10 @@ object RootInjector {
                 Thread.sleep(100)
             }
         }
-        if (!connected) return
+        if (!connected || runCatching { socket.peerCredentials.uid }.getOrNull() != expectedUid) {
+            socket.close()
+            return
+        }
         val out = socket.outputStream
         out.write("READY\n".toByteArray())
         out.flush()
@@ -115,11 +117,6 @@ object RootInjector {
                 continue
             }
             if (p.size < 6 || p[0] != "E") continue
-            // Debug: with this marker file present, key events are only logged, not delivered.
-            if (java.io.File("/data/local/tmp/trdi_dry").exists()) {
-                android.util.Log.d("ThorRDInject", "dry key ${p[1]} ${p[2]}")
-                continue
-            }
             try {
                 val action = p[1].toInt()
                 val now = SystemClock.uptimeMillis()
@@ -131,7 +128,6 @@ object RootInjector {
                 )
                 setDisplayId.invoke(ev, p[5].toInt())
                 inject.invoke(im, ev, 0) // INJECT_INPUT_EVENT_MODE_ASYNC
-                if (TRACE) android.util.Log.d("ThorRDInject", "key ${p[1]} ${p[2]} t=${SystemClock.uptimeMillis()}")
             } catch (_: Exception) {
                 // ignore a malformed line or a rejected event; keep serving
             }
