@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not work as expected.
+labels: ["bug"]
+body:
+  - type: input
+    id: app-version
+    attributes:
+      label: App version
+      description: Shown under Settings (gear) → App-Updates.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Device, firmware and RustDesk version
+      placeholder: "AYN Thor, Android 13, RustDesk 1.5.3"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What did you do, and what happened instead?
+      description: Include the exact status or error text shown in the app, if any.
+    validations:
+      required: true
+  - type: textarea
+    id: logcat
+    attributes:
+      label: Logcat (optional, helpful for crashes)
+      description: "`adb logcat -d -s ThorRDInput AndroidRuntime`. Check the output for private data before posting."
+      render: text

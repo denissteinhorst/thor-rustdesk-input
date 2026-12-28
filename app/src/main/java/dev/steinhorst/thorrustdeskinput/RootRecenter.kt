@@ -1,6 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) Denis Steinhorst and Thor RustDesk Input contributors
+// Thor RustDesk Input is free software; see LICENSE and ADDITIONAL_TERMS for details.
 package dev.steinhorst.thorrustdeskinput
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.annotation.SuppressLint
 import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.HandlerThread
@@ -23,6 +27,9 @@ class RootRecenter(private val tap: (Int, Int) -> Unit) {
     private var ua: UiAutomation? = null
     private var thread: HandlerThread? = null
 
+    // UiAutomation.connect/disconnect are hidden API. They run in the root app_process, not in the app,
+    // and there is no public way to get a UiAutomation outside instrumentation.
+    @SuppressLint("SoonBlockedPrivateApi", "PrivateApi", "DiscouragedPrivateApi")
     private fun connect(): UiAutomation {
         ua?.let { return it }
         val t = HandlerThread("RecenterUa").apply { start() }
@@ -41,6 +48,7 @@ class RootRecenter(private val tap: (Int, Int) -> Unit) {
         return u
     }
 
+    @SuppressLint("SoonBlockedPrivateApi", "DiscouragedPrivateApi")
     fun close() {
         runCatching {
             ua?.let { u ->

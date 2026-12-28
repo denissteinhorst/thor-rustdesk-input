@@ -19,4 +19,4 @@ A prototype or debug APK may already use the release application ID with a diffe
 
 ## Device review
 
-Before publishing, verify the touchpad, Android keyboard, canvas reset and license screen on an AYN Thor. The full Android lint check reports two `SoonBlockedPrivateApi` errors for the existing `UiAutomation.connect` and `disconnect` calls in the root process. Test **Bild zentrieren** against the supported RustDesk version on the target firmware and record the result before release. Lint does not exercise that firmware-dependent path.
+Before publishing, verify the touchpad, Android keyboard, **Bild zentrieren** (against the current RustDesk version), the update dialog and the license screen on an AYN Thor. `RootRecenter` calls the hidden `UiAutomation.connect` and `disconnect` from the root process; lint is suppressed there, so a firmware or Android update is what could break it.

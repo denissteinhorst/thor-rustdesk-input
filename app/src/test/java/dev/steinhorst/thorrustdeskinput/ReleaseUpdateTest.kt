@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) Denis Steinhorst and Thor RustDesk Input contributors
+// Thor RustDesk Input is free software; see LICENSE and ADDITIONAL_TERMS for details.
 package dev.steinhorst.thorrustdeskinput
 
 import org.json.JSONArray
@@ -63,6 +66,21 @@ class ReleaseUpdateTest {
                 UpdateInstaller.copyVerified(ByteArrayInputStream(invalid), ByteArrayOutputStream(), available.release)
             }
         }
+    }
+
+    @Test
+    fun rateLimitsNameTheWaitingTime() {
+        assertTrue(UpdateChecker.refused(403, "0", "1180", null, 1000).message.contains("in etwa 3 Min."))
+        assertTrue(UpdateChecker.refused(429, null, null, null, 1000).message.contains("später"))
+        assertTrue(UpdateChecker.refused(403, "12", null, null, 1000).message.contains("abgelehnt"))
+    }
+
+    @Test
+    fun reportsDownloadProgressUpToTheWholeFile() {
+        val available = UpdateChecker.parse(release().toString(), "0.1.0") as UpdateChecker.Result.Available
+        val seen = mutableListOf<Int>()
+        UpdateInstaller.copyVerified(ByteArrayInputStream(apk), ByteArrayOutputStream(), available.release) { seen += it }
+        assertEquals(100, seen.last())
     }
 
     private fun release(tag: String = "v1.0.0"): JSONObject {

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) Denis Steinhorst and Thor RustDesk Input contributors
+// Thor RustDesk Input is free software; see LICENSE and ADDITIONAL_TERMS for details.
 #define _GNU_SOURCE
 /*
  * Root input helper for Thor RustDesk Input.
@@ -9,10 +12,9 @@
  *   M <dx> <dy>      relative mouse move
  *   B <btn> <0|1>    mouse button (0 left, 1 right, 2 middle)
  *   W <v> <h>        wheel notches (vertical, horizontal)
- *   K <code> <0|1>   key (Linux input event code, 1..255)
  *   Q                quit
  *
- * When the socket closes, both devices are destroyed and the helper exits.
+ * When the socket closes, the device is destroyed and the helper exits.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -29,7 +31,6 @@
 #include <unistd.h>
 
 static int mouse_fd = -1;
-static int kbd_fd = -1;
 
 static void emit(int fd, int type, int code, int value) {
     struct input_event ev;
@@ -40,23 +41,19 @@ static void emit(int fd, int type, int code, int value) {
     if (write(fd, &ev, sizeof(ev)) < 0) { /* device gone; nothing sensible to do */ }
 }
 
-static int create_device(const char *name, int product, int mouse) {
+static int create_device(const char *name, int product) {
     int fd = open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) return -1;
     ioctl(fd, UI_SET_EVBIT, EV_SYN);
     ioctl(fd, UI_SET_EVBIT, EV_KEY);
-    if (mouse) {
-        ioctl(fd, UI_SET_EVBIT, EV_REL);
-        ioctl(fd, UI_SET_RELBIT, REL_X);
-        ioctl(fd, UI_SET_RELBIT, REL_Y);
-        ioctl(fd, UI_SET_RELBIT, REL_WHEEL);
-        ioctl(fd, UI_SET_RELBIT, REL_HWHEEL);
-        ioctl(fd, UI_SET_KEYBIT, BTN_LEFT);
-        ioctl(fd, UI_SET_KEYBIT, BTN_RIGHT);
-        ioctl(fd, UI_SET_KEYBIT, BTN_MIDDLE);
-    } else {
-        for (int k = 1; k < 256; k++) ioctl(fd, UI_SET_KEYBIT, k);
-    }
+    ioctl(fd, UI_SET_EVBIT, EV_REL);
+    ioctl(fd, UI_SET_RELBIT, REL_X);
+    ioctl(fd, UI_SET_RELBIT, REL_Y);
+    ioctl(fd, UI_SET_RELBIT, REL_WHEEL);
+    ioctl(fd, UI_SET_RELBIT, REL_HWHEEL);
+    ioctl(fd, UI_SET_KEYBIT, BTN_LEFT);
+    ioctl(fd, UI_SET_KEYBIT, BTN_RIGHT);
+    ioctl(fd, UI_SET_KEYBIT, BTN_MIDDLE);
     struct uinput_setup us;
     memset(&us, 0, sizeof(us));
     us.id.bustype = BUS_USB;
@@ -73,7 +70,6 @@ static int create_device(const char *name, int product, int mouse) {
 
 static void destroy_all(void) {
     if (mouse_fd >= 0) { ioctl(mouse_fd, UI_DEV_DESTROY); close(mouse_fd); mouse_fd = -1; }
-    if (kbd_fd >= 0) { ioctl(kbd_fd, UI_DEV_DESTROY); close(kbd_fd); kbd_fd = -1; }
 }
 
 static void on_signal(int sig) {
@@ -132,12 +128,6 @@ static void handle(char *line) {
             emit(mouse_fd, EV_SYN, SYN_REPORT, 0);
         }
         break;
-    case 'K':
-        if (sscanf(line + 1, "%d %d", &a, &b) == 2 && kbd_fd >= 0 && a > 0 && a < 256) {
-            emit(kbd_fd, EV_KEY, a, b ? 1 : 0);
-            emit(kbd_fd, EV_SYN, SYN_REPORT, 0);
-        }
-        break;
     case 'Q':
         destroy_all();
         _exit(0);
@@ -159,9 +149,9 @@ int main(int argc, char **argv) {
     int s = connect_app(argv[1], (uid_t)uid);
     if (s < 0) return 1;
 
-    mouse_fd = create_device("Thor RustDesk Touchpad", 0x7401, 1);
+    mouse_fd = create_device("Thor RustDesk Touchpad", 0x7401);
     char status[64];
-    int n = snprintf(status, sizeof(status), "READY %d %d\n", mouse_fd >= 0, kbd_fd >= 0);
+    int n = snprintf(status, sizeof(status), "READY %d\n", mouse_fd >= 0);
     if (write(s, status, (size_t)n) < 0) { destroy_all(); return 1; }
 
     char buf[4096];

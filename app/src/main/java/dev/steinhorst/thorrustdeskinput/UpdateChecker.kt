@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) Denis Steinhorst and Thor RustDesk Input contributors
+// Thor RustDesk Input is free software; see LICENSE and ADDITIONAL_TERMS for details.
 package dev.steinhorst.thorrustdeskinput
 
 import org.json.JSONObject
@@ -31,11 +34,13 @@ object UpdateChecker {
             when (val code = connection.responseCode) {
                 200 -> connection.inputStream.bufferedReader().use { parse(it.readText(), installed) }
                 404 -> Result.Failed("Auf GitHub ist noch keine öffentliche Version verfügbar.")
-                403, 429 -> if (code == 429 || connection.getHeaderField("X-RateLimit-Remaining") == "0") {
-                    Result.Failed("GitHub hat zu viele Anfragen erhalten. Versuche es später erneut.")
-                } else {
-                    Result.Failed("GitHub hat die Abfrage abgelehnt.")
-                }
+                403, 429 -> refused(
+                    code,
+                    connection.getHeaderField("X-RateLimit-Remaining"),
+                    connection.getHeaderField("X-RateLimit-Reset"),
+                    connection.getHeaderField("Retry-After"),
+                    System.currentTimeMillis() / 1000,
+                )
                 else -> Result.Failed("GitHub hat einen Fehler gemeldet ($code).")
             }
         } finally {
@@ -45,6 +50,14 @@ object UpdateChecker {
         Result.Failed("GitHub ist gerade nicht erreichbar.")
     } catch (_: org.json.JSONException) {
         Result.Failed("GitHub hat eine ungültige Antwort geliefert.")
+    }
+
+    /** GitHub limits unauthenticated calls per address; its headers say when it answers again. */
+    internal fun refused(code: Int, remaining: String?, reset: String?, retryAfter: String?, now: Long): Result.Failed {
+        if (code != 429 && remaining != "0" && retryAfter == null) return Result.Failed("GitHub hat die Abfrage abgelehnt.")
+        val seconds = retryAfter?.toLongOrNull() ?: reset?.toLongOrNull()?.minus(now)
+        val wait = seconds?.let { "in etwa ${((it + 59) / 60).coerceIn(1, 60)} Min." } ?: "später"
+        return Result.Failed("GitHub hat zu viele Anfragen erhalten. Versuche es $wait erneut.")
     }
 
     internal fun parse(body: String, installed: String): Result {

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) Denis Steinhorst and Thor RustDesk Input contributors
+// Thor RustDesk Input is free software; see LICENSE and ADDITIONAL_TERMS for details.
 package dev.steinhorst.thorrustdeskinput
 
 import android.app.PendingIntent
@@ -16,14 +19,23 @@ import java.security.MessageDigest
 object UpdateInstaller {
     private const val ACTION_RESULT = "dev.steinhorst.thorrustdeskinput.UPDATE_RESULT"
 
+    private class Cancelled : IOException()
+
     /** Called from a worker thread. The result is a message for the settings drawer. */
-    fun install(context: Context, release: UpdateChecker.Release): String {
+    fun install(
+        context: Context,
+        release: UpdateChecker.Release,
+        cancelled: () -> Boolean = { false },
+        progress: (Int) -> Unit = {},
+    ): String {
         if (!context.packageManager.canRequestPackageInstalls()) {
             return "Android muss Installationen aus dieser Quelle erlauben."
         }
         return try {
-            transfer(context, release)
+            transfer(context, release, cancelled, progress)
             "Bestätige die Installation im Android-Dialog."
+        } catch (_: Cancelled) {
+            "Update abgebrochen."
         } catch (_: IOException) {
             "Der APK-Download ist fehlgeschlagen oder beschädigt."
         } catch (_: RuntimeException) {
@@ -31,8 +43,10 @@ object UpdateInstaller {
         }
     }
 
-    private fun transfer(context: Context, release: UpdateChecker.Release) {
+    private fun transfer(context: Context, release: UpdateChecker.Release, cancelled: () -> Boolean, progress: (Int) -> Unit) {
         val installer = context.packageManager.packageInstaller
+        // A session left behind by an earlier try would only hold storage.
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(release.bytes)
@@ -48,7 +62,12 @@ object UpdateInstaller {
                 try {
                     if (connection.responseCode != 200) throw IOException("Download failed")
                     session.openWrite("base.apk", 0, release.bytes).use { output ->
-                        connection.inputStream.use { input -> copyVerified(input, output, release) }
+                        connection.inputStream.use { input ->
+                            copyVerified(input, output, release) { percent ->
+                                if (cancelled()) throw Cancelled()
+                                progress(percent)
+                            }
+                        }
                         session.fsync(output)
                     }
                 } finally {
@@ -67,7 +86,12 @@ object UpdateInstaller {
         }
     }
 
-    internal fun copyVerified(input: InputStream, output: OutputStream, release: UpdateChecker.Release) {
+    internal fun copyVerified(
+        input: InputStream,
+        output: OutputStream,
+        release: UpdateChecker.Release,
+        progress: (Int) -> Unit = {},
+    ) {
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(32 * 1024)
         var copied = 0L
@@ -78,9 +102,18 @@ object UpdateInstaller {
             if (copied > release.bytes) throw IOException("APK is larger than expected")
             digest.update(buffer, 0, count)
             output.write(buffer, 0, count)
+            progress((copied * 100 / release.bytes).toInt())
         }
         val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
         if (copied != release.bytes || sha256 != release.sha256) throw IOException("APK verification failed")
+    }
+
+    /** Names Android's refusal; a signature or version clash is the common one. */
+    internal fun refusalMessage(status: Int): String = when (status) {
+        PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
+            "Signatur oder Version passt nicht zur installierten App."
+        PackageInstaller.STATUS_FAILURE_STORAGE -> "Für das Update ist nicht genug Speicherplatz frei."
+        else -> "Android konnte das Update nicht installieren."
     }
 
     class ResultReceiver : BroadcastReceiver() {
@@ -104,12 +137,12 @@ object UpdateInstaller {
                     }
                 }
                 PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
-                else -> showFailure(context)
+                else -> showFailure(context, intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE))
             }
         }
 
-        private fun showFailure(context: Context) {
-            Toast.makeText(context, "Android konnte das Update nicht installieren.", Toast.LENGTH_LONG).show()
+        private fun showFailure(context: Context, status: Int = PackageInstaller.STATUS_FAILURE) {
+            Toast.makeText(context, refusalMessage(status), Toast.LENGTH_LONG).show()
         }
     }
 }

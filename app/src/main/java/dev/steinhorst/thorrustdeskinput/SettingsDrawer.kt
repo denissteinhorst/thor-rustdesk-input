@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) Denis Steinhorst and Thor RustDesk Input contributors
+// Thor RustDesk Input is free software; see LICENSE and ADDITIONAL_TERMS for details.
 package dev.steinhorst.thorrustdeskinput
 
 import android.content.Context
@@ -22,9 +25,11 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Bottom drawer with pointer/scroll speed, gesture switches and the remote keyboard layout. */
 object SettingsDrawer {
+    private const val HERO = "https://github.com/denissteinhorst/thor-back-button-hero"
     private const val MIN = 0.25f
     private const val STEP = 0.05f
     private const val STEPS = 35 // 0.25 .. 2.0
@@ -156,13 +161,14 @@ object SettingsDrawer {
         about.addView(button("Zurück zu den Einstellungen") { showPage(content) })
         about.addView(label(
             "Thor RustDesk Input\nCopyright © 2026 Denis Steinhorst und Mitwirkende\n" +
-                "GNU General Public License v3.0 oder neuer. Ohne Gewährleistung.\n\n" +
-                "Based on Thor RustDesk Input by Denis Steinhorst\n" +
-                "Based on Thor Back Button Hero by Denis Steinhorst",
+                "Freie Software unter der GNU General Public License v3.0 oder neuer, ohne jede Gewährleistung. " +
+                "Veränderte Versionen müssen das Original nennen und einen eigenen Namen verwenden.\n\n" +
+                "Based on Thor RustDesk Input by Denis Steinhorst\n${UpdateChecker.REPOSITORY}\n\n" +
+                "Based on Thor Back Button Hero by Denis Steinhorst\n$HERO",
         ))
         about.addView(button("Quellcode") { openUrl(ctx, UpdateChecker.REPOSITORY) })
         about.addView(button("Thor Back Button Hero") {
-            openUrl(ctx, "https://github.com/denissteinhorst/thor-back-button-hero")
+            openUrl(ctx, HERO)
         })
         mapOf(
             "GNU GPL v3" to "LICENSE",
@@ -196,7 +202,16 @@ object SettingsDrawer {
             text = "Update installieren"
             visibility = View.GONE
         }
+        val cancel = Button(ctx).apply {
+            text = "Download abbrechen"
+            visibility = View.GONE
+        }
+        val notes = Button(ctx).apply {
+            text = "Release auf GitHub öffnen"
+            visibility = View.GONE
+        }
         var available: UpdateChecker.Release? = null
+        var cancelled = AtomicBoolean()
 
         fun checkForUpdate(manual: Boolean) {
             check.isEnabled = false
@@ -209,8 +224,9 @@ object SettingsDrawer {
                     onUpdateAvailable(available != null)
                     check.isEnabled = true
                     install.isEnabled = true
-                    install.visibility = if (available == null) View.GONE else View.VISIBLE
-                    install.text = if (debug) "Release öffnen" else "Update installieren"
+                    // A debug build has another signature, so Android would refuse the release APK.
+                    install.visibility = if (available == null || debug) View.GONE else View.VISIBLE
+                    notes.visibility = if (available == null) View.GONE else View.VISIBLE
                     status.text = when (result) {
                         is UpdateChecker.Result.Available -> "$installed installiert. ${result.release.tag} ist verfügbar."
                         is UpdateChecker.Result.Failed -> if (manual) result.message else "Installierte Version: $installed"
@@ -223,9 +239,7 @@ object SettingsDrawer {
         check.setOnClickListener { checkForUpdate(manual = true) }
         install.setOnClickListener {
             val release = available ?: return@setOnClickListener
-            if (debug) {
-                openUrl(ctx, "${UpdateChecker.REPOSITORY}/releases/tag/${release.tag}")
-            } else if (!ctx.packageManager.canRequestPackageInstalls()) {
+            if (!ctx.packageManager.canRequestPackageInstalls()) {
                 status.text = "Erlaube diese Quelle in Android und tippe danach erneut auf „Update installieren“."
                 runCatching {
                     ctx.startActivity(
@@ -237,9 +251,19 @@ object SettingsDrawer {
                 check.isEnabled = false
                 install.isEnabled = false
                 status.text = "${release.tag} wird heruntergeladen …"
+                val stop = AtomicBoolean()
+                cancelled = stop
+                cancel.visibility = View.VISIBLE
                 Thread({
-                    val message = UpdateInstaller.install(ctx.applicationContext, release)
+                    var shown = -1
+                    val message = UpdateInstaller.install(ctx.applicationContext, release, stop::get) { percent ->
+                        if (percent != shown) {
+                            shown = percent
+                            main.post { status.text = "${release.tag} wird heruntergeladen … $percent %" }
+                        }
+                    }
                     main.post {
+                        cancel.visibility = View.GONE
                         status.text = message
                         check.isEnabled = true
                         install.isEnabled = true
@@ -247,9 +271,19 @@ object SettingsDrawer {
                 }, "InstallUpdate").start()
             }
         }
+        cancel.setOnClickListener { cancelled.set(true) }
+        notes.setOnClickListener {
+            available?.let { openUrl(ctx, "${UpdateChecker.REPOSITORY}/releases/tag/${it.tag}") }
+        }
         content.addView(status)
         content.addView(check)
         content.addView(install)
+        content.addView(cancel)
+        content.addView(notes)
+        content.addView(Button(ctx).apply {
+            text = "Fehler auf GitHub melden"
+            setOnClickListener { openUrl(ctx, "${UpdateChecker.REPOSITORY}/issues/new?template=bug_report.yml") }
+        })
         checkForUpdate(manual = false)
     }
 
