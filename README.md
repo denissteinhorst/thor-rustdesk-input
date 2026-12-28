@@ -42,7 +42,7 @@ The app needs more than an ordinary Android app, so here is what that means:
 - **Screen content.** Only when you press **Bild zentrieren**, the app reads the RustDesk window through Android's UI automation to find and press its **Reset canvas** menu entry. It stores and sends nothing of it.
 - **No tracking.** No analytics, no accounts. What you type is neither stored nor uploaded by this app. Your Android keyboard and RustDesk handle it under their own rules.
 - **Network.** Only GitHub, for release checks and APK downloads.
-- **Open source.** Every line is in this repository, and releases are built by GitHub Actions from it.
+- **Open source.** Every line is in this repository, and each release is built from the source of its tag.
 
 Details: [Verify your download](#verify-your-download)
 
